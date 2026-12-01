@@ -2938,6 +2938,106 @@
           }
         }
       }
+    },
+    "Measured at the phone's Lightning rail (VQ0u × IQ0u). The adapter value is a negotiated ceiling, not a wall-meter reading." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在手机 Lightning 供电轨上测得（VQ0u × IQ0u）。适配器的数值是协商出的上限，不是功率计的读数。"
+          }
+        }
+      }
+    },
+    "Lightning" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lightning"
+          }
+        }
+      }
+    },
+    "Lightning input" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lightning 输入"
+          }
+        }
+      }
+    },
+    "Lightning input voltage" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lightning 输入电压"
+          }
+        }
+      }
+    },
+    "Lightning input current" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lightning 输入电流"
+          }
+        }
+      }
+    },
+    "into battery (%-rate estimate)" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "进入电池（%-率估算）"
+          }
+        }
+      }
+    },
+    "Qi wireless" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qi 无线"
+          }
+        }
+      }
+    },
+    "Temperature sensors answered, but no HID power rails were found on this device. Open Settings › Raw data to inspect the HID inventory." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "温度传感器有响应，但此设备上未发现 HID 供电轨。请打开“设置 › 原始数据”查看 HID 服务列表。"
+          }
+        }
+      }
+    },
+    "No wired input voltage/current sensors are available on this device, so path resistance cannot be measured." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此设备上没有可用的有线输入电压/电流传感器，因此无法测量通路电阻。"
+          }
+        }
+      }
+    },
+    "The Lock Screen activity highlights this reading alongside power, SoC, battery and hottest-component temperatures." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "锁定屏幕实时活动会突出显示此项读数，并同时展示功率、SoC、电池和最高部件温度。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

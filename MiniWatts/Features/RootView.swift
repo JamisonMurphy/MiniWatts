@@ -2,8 +2,10 @@ import SwiftUI
 import UIKit
 
 struct RootView: View {
-    @Environment(PowerMonitor.self) private var monitor
-    @Environment(FloatingMeterController.self) private var floatingMeter
+    // Plain references (no `@EnvironmentObject`/`@ObservedObject`) so `RootView`
+    // and its `TabView` never re-evaluate on the one-second tick.
+    let monitor: PowerMonitor
+    let floatingMeter: FloatingMeterController
     @Environment(\.scenePhase) private var scenePhase
     @State private var liveActivity = ChargeActivityController()
     @State private var widgets = WidgetPublisher()
@@ -37,7 +39,7 @@ struct RootView: View {
             // stops updating views once the app is off screen, and off screen is
             // exactly where the floating meter earns its keep. Each consumer
             // throttles itself; this only hands over the reading.
-            monitor.onTick = { [liveActivity, widgets, floatingMeter] snapshot in
+            monitor.onTick = { [monitor, liveActivity, widgets, floatingMeter] snapshot in
                 let reading = ChargeReading(snapshot)
                 floatingMeter.render(snapshot: snapshot,
                                      thermalState: monitor.thermal.state,
@@ -50,7 +52,7 @@ struct RootView: View {
                 widgets.publish(reading, lastSession: monitor.sessions.first)
             }
         }
-        .onChange(of: scenePhase, initial: true) { _, phase in
+        .mwOnChange(of: scenePhase, initial: true) { phase in
             switch phase {
             case .active:
                 monitor.start()
@@ -113,12 +115,12 @@ private struct TabPage<Content: View>: View {
 /// second. Read in `RootView`'s body, it re-ran that body — and the tab view under
 /// it — on every tick; here it re-runs an empty view.
 private struct ScreenAwakeHolder: View {
-    @Environment(PowerMonitor.self) private var monitor
+    @EnvironmentObject private var monitor: PowerMonitor
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         Color.clear
-            .onChange(of: shouldStayAwake, initial: true) { _, awake in
+            .mwOnChange(of: shouldStayAwake, initial: true) { awake in
                 UIApplication.shared.isIdleTimerDisabled = awake
             }
     }
@@ -133,25 +135,24 @@ private struct ScreenAwakeHolder: View {
 /// Shared page chrome: the instrument backdrop behind a scrolling column of panels —
 /// two columns on a wide iPad, see `PanelScroll`.
 ///
-/// The page's content and glow are closures, called by small views of their own
-/// rather than here. Every page reads the monitor, and whatever a body reads
-/// during evaluation re-runs that body when it changes: called here, a page's
-/// reads made this scaffold re-run every tick, and with it the navigation stack,
-/// the title, the toolbar and the scroll view. Now only `PageContent` and
-/// `PageBackdrop` re-run, and the chrome stays as it is. For the same reason a
-/// page must not read the monitor in its own body outside these closures.
+/// The page's content and glow are closures that receive `PowerMonitor`, called by
+/// small leaf views (`PageBackdrop` and `MonitorContent`) that hold
+/// `@EnvironmentObject`. That isolates the subscription to those leaves so the
+/// scaffold, navigation stack, title, toolbar and scroll view never re-run on the
+/// one-second tick. For the same reason a tab view must not declare
+/// `@EnvironmentObject` in its own body outside these closures.
 struct PageScaffold<Content: View>: View {
     let title: LocalizedStringResource
-    var glow: () -> Color
+    var glow: (PowerMonitor) -> Color
     var toolbar: AnyView?
     var layout: PanelLayout
-    @ViewBuilder var content: () -> Content
+    @ViewBuilder var content: (PowerMonitor) -> Content
 
     init(_ title: LocalizedStringResource,
-         glow: @autoclosure @escaping () -> Color = .mwAccent,
+         glow: @escaping (PowerMonitor) -> Color = { _ in .mwAccent },
          toolbar: AnyView? = nil,
          layout: PanelLayout = .panels,
-         @ViewBuilder content: @escaping () -> Content) {
+         @ViewBuilder content: @escaping (PowerMonitor) -> Content) {
         self.title = title
         self.glow = glow
         self.toolbar = toolbar
@@ -163,7 +164,9 @@ struct PageScaffold<Content: View>: View {
         NavigationStack {
             ZStack {
                 PageBackdrop(glow: glow)
-                PanelScroll(layout: layout, content: content)
+                PanelScroll(layout: layout) {
+                    MonitorContent(content: content)
+                }
             }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.large)
@@ -176,12 +179,26 @@ struct PageScaffold<Content: View>: View {
     }
 }
 
-/// The backdrop, with its glow read here for the same reason.
-private struct PageBackdrop: View {
-    let glow: () -> Color
+/// Holds `@EnvironmentObject` inside `PanelScroll` so each page's panels update
+/// on every tick without re-evaluating `PageScaffold`, `NavigationStack` or the
+/// scroll container. SwiftUI flattens a custom view's body into `LazyVStack`,
+/// `LazyVGrid` and `PanelColumns`, keeping each panel a direct subview.
+private struct MonitorContent<Content: View>: View {
+    @EnvironmentObject private var monitor: PowerMonitor
+    let content: (PowerMonitor) -> Content
 
     var body: some View {
-        Backdrop(glow: glow())
+        content(monitor)
+    }
+}
+
+/// The backdrop, with its glow read here for the same reason.
+private struct PageBackdrop: View {
+    @EnvironmentObject private var monitor: PowerMonitor
+    let glow: (PowerMonitor) -> Color
+
+    var body: some View {
+        Backdrop(glow: glow(monitor))
     }
 }
 

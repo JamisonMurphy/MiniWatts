@@ -133,6 +133,8 @@ struct Metric: View {
                         .foregroundStyle(Color.mwMuted)
                 }
             }
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
             if let footnote {
                 footnote
                     .font(.caption2)

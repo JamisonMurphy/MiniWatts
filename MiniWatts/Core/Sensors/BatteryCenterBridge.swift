@@ -72,7 +72,7 @@ nonisolated struct ExternalBatteryDevice: Identifiable, Hashable {
         case .speaker: return "hifispeaker"
         case .batteryCase: return "battery.100.bolt"
         case .keyboard: return "keyboard"
-        case .trackpad: return "magictrackpad"
+        case .trackpad: return "rectangle.and.hand.point.up.left"
         case .pencil: return "applepencil"
         case .unknown: break
         }

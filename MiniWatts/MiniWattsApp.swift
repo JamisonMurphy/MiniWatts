@@ -3,14 +3,14 @@ import SwiftUI
 
 @main
 struct MiniWattsApp: App {
-    @State private var monitor: PowerMonitor
+    @StateObject private var monitor: PowerMonitor
     /// One per process, and alive for as long as the app is: the layer Picture in
     /// Picture draws from cannot come and go with a settings sheet.
-    @State private var floatingMeter = FloatingMeterController()
+    @StateObject private var floatingMeter = FloatingMeterController()
 
     init() {
         let monitor = PowerMonitor()
-        _monitor = State(initialValue: monitor)
+        _monitor = StateObject(wrappedValue: monitor)
         // The Shortcuts action runs in this process — launched in the background, with
         // no scene, when the app is not already running — and has to read through this
         // monitor's sensors rather than open its own: a process gets one working HID
@@ -21,9 +21,9 @@ struct MiniWattsApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView()
-                .environment(monitor)
-                .environment(floatingMeter)
+            RootView(monitor: monitor, floatingMeter: floatingMeter)
+                .environmentObject(monitor)
+                .environmentObject(floatingMeter)
         }
     }
 }

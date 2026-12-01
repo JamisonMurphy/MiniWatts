@@ -182,3 +182,51 @@ nonisolated struct PanelColumns: Layout {
         return drawn.reduce(0, +) + spacing * CGFloat(drawn.count - 1)
     }
 }
+
+/// A single-column scrolling container capped at `maxWidth` (760 pt by default),
+/// used by Settings and Raw data. Reads its width from an enclosing
+/// `GeometryReader` instead of iOS 17's `containerRelativeFrame`.
+struct SingleColumnScroll<Content: View>: View {
+    var maxWidth: CGFloat = 760
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        GeometryReader { proxy in
+            ScrollView {
+                VStack(spacing: 14) {
+                    content()
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 24)
+                .frame(width: min(proxy.size.width, maxWidth))
+                .frame(maxWidth: .infinity)
+            }
+        }
+    }
+}
+
+extension View {
+    /// iOS 16-compatible replacement for `onChange(of:initial:_:)`, which requires
+    /// iOS 17. On iOS 17+ this forwards to the native modifier; on iOS 16 it pairs
+    /// `onChange(of:perform:)` with `onAppear` when `initial` is true.
+    @ViewBuilder
+    func mwOnChange<V: Equatable>(
+        of value: V,
+        initial: Bool = false,
+        perform action: @escaping (V) -> Void
+    ) -> some View {
+        if #available(iOS 17.0, *) {
+            self.onChange(of: value, initial: initial) { _, newValue in
+                action(newValue)
+            }
+        } else {
+            self
+                .onChange(of: value, perform: action)
+                .onAppear {
+                    if initial {
+                        action(value)
+                    }
+                }
+        }
+    }
+}

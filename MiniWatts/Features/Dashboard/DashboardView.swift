@@ -1,30 +1,33 @@
 import SwiftUI
 
 struct DashboardView: View {
-    @Environment(PowerMonitor.self) private var monitor
     @State private var showingSettings = false
 
-    private var snapshot: PowerSnapshot { monitor.snapshot }
-    private var plugged: Bool { snapshot.externalConnected }
-
     var body: some View {
-        PageScaffold("MiniWatts", glow: glowColor, toolbar: AnyView(toolbarButtons)) {
-            heroPanel
-            if monitor.thermal.state.isThrottling { throttleBanner }
-            batteryPanel
-            forecastPanel
-            breakdownPanel
-            livePanel
-            sessionPanel
-            if !monitor.sensorsAvailable { sensorNote }
+        PageScaffold("MiniWatts", glow: { glowColor(for: $0) }, toolbar: AnyView(toolbarButtons)) { monitor in
+            heroPanel(monitor)
+            if monitor.thermal.state.isThrottling { throttleBanner(monitor) }
+            batteryPanel(monitor)
+            forecastPanel(monitor)
+            breakdownPanel(monitor)
+            livePanel(monitor)
+            sessionPanel(monitor)
+            if !monitor.sensorsAvailable {
+                sensorNote
+            } else if monitor.snapshot.externalConnected,
+                      monitor.snapshot.inputWatts == nil,
+                      monitor.snapshot.batteryWatts == nil,
+                      !monitor.powerSensorsAvailable {
+                powerSensorNote
+            }
         }
         .sheet(isPresented: $showingSettings) { SettingsView() }
     }
 
-    private var glowColor: Color {
+    private func glowColor(for monitor: PowerMonitor) -> Color {
         if monitor.thermal.state.isThrottling { return .mwDanger }
-        if snapshot.isWirelessInput { return .mwWireless }
-        return plugged ? .mwAccent : .mwLoss
+        if monitor.snapshot.isWirelessInput { return .mwWireless }
+        return monitor.snapshot.externalConnected ? .mwAccent : .mwLoss
     }
 
     private var toolbarButtons: some View {
@@ -34,14 +37,16 @@ struct DashboardView: View {
 
     // MARK: Hero
 
-    private var heroPanel: some View {
-        Panel {
+    private func heroPanel(_ monitor: PowerMonitor) -> some View {
+        let snapshot = monitor.snapshot
+        let plugged = snapshot.externalConnected
+        return Panel {
             VStack(spacing: 14) {
                 PowerRing(inputWatts: monitor.headline?.watts,
                           batteryWatts: plugged && snapshot.inputWatts != nil ? snapshot.batteryWatts : nil,
-                          fullScale: fullScale,
+                          fullScale: fullScale(for: snapshot),
                           caption: monitor.headline?.caption,
-                          tint: glowColor)
+                          tint: glowColor(for: monitor))
                     .padding(.top, 4)
 
                 FlowRow(spacing: 6) {
@@ -49,7 +54,9 @@ struct DashboardView: View {
                          systemImage: plugged ? "bolt.fill" : "battery.50",
                          tint: plugged ? .mwAccent : .mwMuted)
                     if snapshot.isWirelessInput {
-                        Pill(text: Text("MagSafe"), systemImage: "wave.3.right", tint: .mwWireless)
+                        Pill(text: DeviceHardware.hasMagSafe ? Text("MagSafe") : Text("Qi wireless"),
+                             systemImage: "wave.3.right",
+                             tint: .mwWireless)
                     }
                     if monitor.levelRateCheck?.verdict == .sensorsShort {
                         Pill(text: Text("reading low"), systemImage: "exclamationmark.triangle.fill", tint: .mwDanger)
@@ -67,23 +74,21 @@ struct DashboardView: View {
                     }
                     Pill(text: Text(monitor.thermal.state.title),
                          systemImage: monitor.thermal.state.symbol,
-                         tint: thermalTint)
+                         tint: thermalTint(for: monitor.thermal.state))
                 }
             }
         }
     }
 
     /// True while charging wirelessly with no way to measure what comes in.
-    private var wirelessInputUnmeasurable: Bool {
-        plugged && snapshot.inputWatts == nil && snapshot.isWirelessInput
+    private func wirelessInputUnmeasurable(for snapshot: PowerSnapshot) -> Bool {
+        snapshot.externalConnected && snapshot.inputWatts == nil && snapshot.isWirelessInput
     }
-
-
 
     /// Full scale is the adapter's nameplate when it declares one, so the dial
     /// shows how much of the charger is actually being used.
-    private var fullScale: Double {
-        guard plugged else { return 15 }
+    private func fullScale(for snapshot: PowerSnapshot) -> Double {
+        guard snapshot.externalConnected else { return 15 }
         // With no input reading the dial is showing battery-side watts, which never
         // exceed what the adapter can supply — but a low wireless ceiling would put
         // the needle near full for an ordinary trickle, so keep a floor under it.
@@ -91,15 +96,15 @@ struct DashboardView: View {
         return max(snapshot.adapterRatedWatts ?? 30, 5)
     }
 
-    private var thermalTint: Color {
-        switch monitor.thermal.state {
+    private func thermalTint(for state: ProcessInfo.ThermalState) -> Color {
+        switch state {
         case .nominal: return .mwBattery
         case .fair: return .mwLoss
         default: return .mwDanger
         }
     }
 
-    private var throttleBanner: some View {
+    private func throttleBanner(_ monitor: PowerMonitor) -> some View {
         Panel {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: "thermometer.high")
@@ -126,8 +131,9 @@ struct DashboardView: View {
 
     // MARK: Battery
 
-    private var batteryPanel: some View {
-        Panel("Battery", systemImage: "battery.100") {
+    private func batteryPanel(_ monitor: PowerMonitor) -> some View {
+        let snapshot = monitor.snapshot
+        return Panel("Battery", systemImage: "battery.100") {
             VStack(spacing: 12) {
                 if let percent = snapshot.percent {
                     BarRow(title: Text("Charge level"),
@@ -167,8 +173,9 @@ struct DashboardView: View {
     /// Time to 80 % and to full, asked for in #27. Only while the battery is actually
     /// charging: on hold, full, or on battery there is nothing to count down to.
     @ViewBuilder
-    private var forecastPanel: some View {
-        if plugged, snapshot.isCharging, !snapshot.isChargingOnHold,
+    private func forecastPanel(_ monitor: PowerMonitor) -> some View {
+        let snapshot = monitor.snapshot
+        if snapshot.externalConnected, snapshot.isCharging, !snapshot.isChargingOnHold,
            let percent = snapshot.percent, percent < 100 {
             Panel("Charge forecast", systemImage: "clock") {
                 if let forecast = monitor.chargeForecast {
@@ -216,18 +223,18 @@ struct DashboardView: View {
 
     // MARK: Breakdown
 
-    private var breakdownPanel: some View {
-        Panel("Power path", systemImage: "arrow.triangle.branch",
-              trailing: snapshot.adapterUtilisation.map { Text("\(Int($0 * 100))% of adapter") }) {
+    private func breakdownPanel(_ monitor: PowerMonitor) -> some View {
+        let snapshot = monitor.snapshot
+        let plugged = snapshot.externalConnected
+        return Panel("Power path", systemImage: "arrow.triangle.branch",
+                     trailing: snapshot.adapterUtilisation.map { Text("\(Int($0 * 100))% of adapter") }) {
             VStack(spacing: 12) {
                 HStack(alignment: .top, spacing: 10) {
                     Metric(caption: snapshot.isWirelessInput ? "At charging coil" : "At phone port",
                            value: snapshot.inputWatts.map(Formatting.watts) ?? "—",
                            unit: "W",
                            tint: .mwAccent,
-                           footnote: snapshot.isWirelessInput
-                               ? Text(verbatim: "coil voltage × current")
-                               : Text(verbatim: "Charger VQ0u × IQ0u"),
+                           footnote: inputMetricFootnote(for: snapshot),
                            size: 22)
                     Metric(caption: "Into cell",
                            value: snapshot.batteryWatts.map { Formatting.watts(max($0, 0)) } ?? "—",
@@ -240,7 +247,7 @@ struct DashboardView: View {
                     Metric(caption: "Cell share",
                            value: snapshot.chargePathEfficiency.map { String(format: "%.0f", $0) } ?? "—",
                            unit: "%",
-                           tint: efficiencyTint,
+                           tint: efficiencyTint(for: snapshot),
                            footnote: Text("cell watts ÷ measured input watts"),
                            size: 22)
                 }
@@ -253,7 +260,7 @@ struct DashboardView: View {
                 if plugged {
                     InputShortfallNotes(snapshot: snapshot, check: monitor.levelRateCheck)
                 }
-                if wirelessInputUnmeasurable {
+                if wirelessInputUnmeasurable(for: snapshot) {
                     EmptyNote(text: "Charging wirelessly. The charge IC exposes the coil's voltage but no current to pair with it, so the power coming in cannot be measured — only what reaches the cell. The figure the charger reports about itself is a ceiling, not a reading, and does not move.",
                               systemImage: "wave.3.right")
                 }
@@ -261,14 +268,24 @@ struct DashboardView: View {
         }
     }
 
-    private var efficiencyTint: Color {
+    private func inputMetricFootnote(for snapshot: PowerSnapshot) -> Text? {
+        if snapshot.isWirelessInput {
+            return Text(verbatim: "coil voltage × current")
+        }
+        if snapshot.usbInputVoltage != nil || snapshot.usbInputCurrent != nil {
+            return Text(verbatim: "Charger VQ0u × IQ0u")
+        }
+        return nil
+    }
+
+    private func efficiencyTint(for snapshot: PowerSnapshot) -> Color {
         guard let efficiency = snapshot.chargePathEfficiency else { return .primary }
         return efficiency >= 85 ? .mwBattery : (efficiency >= 70 ? .mwLoss : .mwDanger)
     }
 
     // MARK: Live
 
-    private var livePanel: some View {
+    private func livePanel(_ monitor: PowerMonitor) -> some View {
         Panel("Last 3 minutes", systemImage: "waveform.path.ecg",
               trailing: Text("\(monitor.live.count) samples")) {
             VStack(alignment: .leading, spacing: 8) {
@@ -283,7 +300,7 @@ struct DashboardView: View {
 
     // MARK: Session
 
-    private var sessionPanel: some View {
+    private func sessionPanel(_ monitor: PowerMonitor) -> some View {
         Panel("This charge", systemImage: "sum",
               trailing: monitor.currentSession.map { Text(verbatim: Formatting.duration($0.duration)) } ?? Text("idle")) {
             if monitor.currentSession != nil {
@@ -316,6 +333,13 @@ struct DashboardView: View {
     private var sensorNote: some View {
         Panel("Sensors", systemImage: "sensor") {
             EmptyNote(text: "No HID power sensors were found. On the simulator this is expected — IOKit reads the Mac's battery and the phone's PMU sensors do not exist. Run on the device for real numbers.",
+                      systemImage: "exclamationmark.triangle")
+        }
+    }
+
+    private var powerSensorNote: some View {
+        Panel("Sensors", systemImage: "sensor") {
+            EmptyNote(text: "Temperature sensors answered, but no HID power rails were found on this device. Open Settings › Raw data to inspect the HID inventory.",
                       systemImage: "exclamationmark.triangle")
         }
     }

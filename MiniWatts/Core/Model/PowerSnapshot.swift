@@ -611,7 +611,7 @@ nonisolated struct PowerSnapshot: @unchecked Sendable {
         if let text = adapter?["Source"] as? String { return text }
         if let number = adapter?["Source"] as? NSNumber { return "Source \(number.intValue)" }
         if adapterIsWireless { return "Wireless" }
-        return externalConnected ? "USB-C" : nil
+        return externalConnected ? DeviceHardware.wiredPortName : nil
     }
 
     var adapterPowerTier: Int? { int("AdapterPowerTier", in: adapter) }

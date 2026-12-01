@@ -15,7 +15,7 @@ by several entries.
 
 - Plain Xcode project, no XcodeGen, no packages. `PBXFileSystemSynchronizedRootGroup`:
   new files under `MiniWatts/` join the target automatically, do not edit the pbxproj.
-- iOS 17 deployment target, **Swift 6** language mode, Xcode 26+ required
+- iOS 16.2 deployment target, **Swift 6** language mode, Xcode 26+ required
   (`nonisolated` on type and extension declarations is Swift 6.2).
 - `./scripts/build-ipa.sh` — unsigned ipa, the distributable one; runs
   `verify-clean.sh` on itself and fails if the artifact carries identifying data.
@@ -794,6 +794,34 @@ faked level rising 1 % per 15 s. Not on a device.
 Checked in the simulator only, where the Mac's battery stands in: the wired input side —
 "Load + loss", "Cell share", the input line on the charts — has not been seen on a device
 since these changes.
+
+## iOS 16.2+ & iPhone X port
+
+- **Deployment target is `16.2`** (`MiniWatts` and `WidgetExtension`), the minimum iOS version
+  for ActivityKit's `ActivityContent`, `staleDate`, and `isStale`. Swift 6.2 compile-time
+  features (`SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`, `nonisolated` declarations,
+  `MemberImportVisibility`) back-deploy to iOS 16.2 cleanly.
+- **`ObservableObject` + tick isolation (`Combine`):** `PowerMonitor`, `ThermalMonitor`, and
+  `FloatingMeterController` conform to `ObservableObject` with `@Published` UI properties
+  instead of `@Observable`. To preserve the per-tick isolation described under *Performance*,
+  `RootView` holds plain references (never `@EnvironmentObject`), and `PageScaffold` isolates
+  `@EnvironmentObject` inside `PageBackdrop` and its private `MonitorContent` leaf so tab
+  views and `TabView` never re-evaluate on 1 s ticks.
+- **iOS 16 compatibility shims:** `View.mwOnChange` and `SingleColumnScroll` (`PanelLayout.swift`)
+  replace `onChange(of:initial:)` and `.containerRelativeFrame`; `View.mwWidgetBackground`
+  (`BatteryWidget.swift`) falls back from `.containerBackground(for: .widget)` to explicit 16 pt
+  padding + background gradient on system widgets; `EndChargeActivityIntent`,
+  `Button(intent:)`, and `AVSampleBufferDisplayLayer.sampleBufferRenderer` are guarded with
+  `#available(iOS 17.0, *)` (`AVQueuedSampleBufferRendering` handles iOS 16 PiP frames);
+  all SF Symbols target iOS 16 / SF Symbols 4 (`battery.0`–`100`, `gauge.medium`,
+  `thermometer.medium`, `rectangle.and.hand.point.up.left`).
+- **`DeviceHardware` (`SensorCatalog.swift`, shared with `WidgetExtension`):** Derives
+  `isLightning`, `hasMagSafe`, `hasDynamicIsland`, `hasNotch`, `wiredPortName`, and
+  `phoneSymbol` from `utsname` for iPhone X (`iPhone10,3`/`iPhone10,6`, `10.35 Wh` rating,
+  notched `DeviceHeatMap`, Lightning/Qi wording, Lock Screen Live Activity caption, and 375 pt
+  width scaling). Unverified A11 `0xff08` power rails degrade gracefully to
+  `rateEstimateWatts` in `PowerMonitor.headline` and expose `LocationID` (`ServiceInfo.key`)
+  in Raw data.
 
 ## Conventions
 

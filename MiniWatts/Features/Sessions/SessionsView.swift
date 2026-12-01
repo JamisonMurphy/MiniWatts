@@ -29,13 +29,12 @@ extension ChargeSession {
 }
 
 struct SessionsView: View {
-    @Environment(PowerMonitor.self) private var monitor
-    @State private var confirmingDelete = false
-
     var body: some View {
-        PageScaffold("History", glow: .mwBattery, toolbar: AnyView(toolbar), layout: .list) {
+        PageScaffold("History", glow: { _ in .mwBattery },
+                     toolbar: AnyView(SessionsClearToolbarButton()),
+                     layout: .list) { monitor in
             if let session = monitor.currentSession {
-                currentPanel(session)
+                currentPanel(session, totals: monitor.sessionTotals)
             }
             if monitor.sessions.isEmpty {
                 Panel("No finished charges yet", systemImage: "clock.arrow.circlepath") {
@@ -43,7 +42,7 @@ struct SessionsView: View {
                               systemImage: "bolt.badge.clock")
                 }
             } else {
-                summaryPanel
+                summaryPanel(monitor.sessions)
                 ForEach(monitor.sessions) { session in
                     NavigationLink {
                         SessionDetailView(session: session)
@@ -54,30 +53,18 @@ struct SessionsView: View {
                 }
             }
         }
-        .confirmationDialog("Delete all saved sessions?",
-                            isPresented: $confirmingDelete,
-                            titleVisibility: .visible) {
-            Button("Delete all", role: .destructive) { monitor.deleteAllSessions() }
-            Button("Cancel", role: .cancel) {}
-        }
     }
 
-    private var toolbar: some View {
-        Button { confirmingDelete = true } label: { Image(systemName: "trash") }
-            .tint(.mwDanger)
-            .disabled(monitor.sessions.isEmpty)
-    }
-
-    private func currentPanel(_ session: ChargeSession) -> some View {
+    private func currentPanel(_ session: ChargeSession, totals: EnergyTotals) -> some View {
         Panel("In progress", systemImage: "bolt.fill",
               trailing: Text(verbatim: Formatting.duration(session.duration))) {
             VStack(spacing: 12) {
                 HStack(alignment: .top, spacing: 10) {
                     Metric(caption: "Delivered",
-                           value: monitor.sessionTotals.measuredInputWattHours.map { String(format: "%.2f", $0) } ?? "—",
+                           value: totals.measuredInputWattHours.map { String(format: "%.2f", $0) } ?? "—",
                            unit: "Wh", tint: .mwAccent, size: 21)
                     Metric(caption: "Stored",
-                           value: String(format: "%.2f", monitor.sessionTotals.batteryWattHours),
+                           value: String(format: "%.2f", totals.batteryWattHours),
                            unit: "Wh", tint: .mwBattery, size: 21)
                     Metric(caption: "Gained",
                            value: "+\(session.gainedPercent)",
@@ -94,14 +81,14 @@ struct SessionsView: View {
         )
     }
 
-    private var summaryPanel: some View {
+    private func summaryPanel(_ sessions: [ChargeSession]) -> some View {
         // Nil, not 0, when no session measured the adapter side.
-        let delivered = monitor.sessions.compactMap(\.totals.measuredInputWattHours)
+        let delivered = sessions.compactMap(\.totals.measuredInputWattHours)
         let totalDelivered = delivered.isEmpty ? nil : delivered.reduce(0, +)
-        let totalStored = monitor.sessions.reduce(0) { $0 + $1.totals.batteryWattHours }
-        let efficiencies = monitor.sessions.compactMap(\.totals.chargePathEfficiencyPercent)
+        let totalStored = sessions.reduce(0) { $0 + $1.totals.batteryWattHours }
+        let efficiencies = sessions.compactMap(\.totals.chargePathEfficiencyPercent)
         let averageEfficiency = efficiencies.isEmpty ? nil : efficiencies.reduce(0, +) / Double(efficiencies.count)
-        return Panel("All sessions", systemImage: "sum", trailing: Text(verbatim: "\(monitor.sessions.count)")) {
+        return Panel("All sessions", systemImage: "sum", trailing: Text(verbatim: "\(sessions.count)")) {
             HStack(alignment: .top, spacing: 10) {
                 Metric(caption: "Delivered",
                        value: totalDelivered.map { String(format: "%.1f", $0) } ?? "—",
@@ -114,6 +101,25 @@ struct SessionsView: View {
                        unit: "%", tint: .mwLoss, size: 21)
             }
         }
+    }
+}
+
+/// Isolated toolbar leaf holding `@EnvironmentObject` so `SessionsView` itself
+/// never subscribes to tick updates.
+private struct SessionsClearToolbarButton: View {
+    @EnvironmentObject private var monitor: PowerMonitor
+    @State private var confirmingDelete = false
+
+    var body: some View {
+        Button { confirmingDelete = true } label: { Image(systemName: "trash") }
+            .tint(.mwDanger)
+            .disabled(monitor.sessions.isEmpty)
+            .confirmationDialog("Delete all saved sessions?",
+                                isPresented: $confirmingDelete,
+                                titleVisibility: .visible) {
+                Button("Delete all", role: .destructive) { monitor.deleteAllSessions() }
+                Button("Cancel", role: .cancel) {}
+            }
     }
 }
 
@@ -155,7 +161,9 @@ struct SessionRow: View {
                              systemImage: "thermometer.high", tint: .mwDanger)
                     }
                     if session.isWireless {
-                        Pill(text: Text("MagSafe"), systemImage: "wave.3.right", tint: .mwWireless)
+                        Pill(text: DeviceHardware.hasMagSafe ? Text("MagSafe") : Text("Wireless"),
+                             systemImage: "wave.3.right",
+                             tint: .mwWireless)
                     }
                 }
             }
@@ -165,7 +173,7 @@ struct SessionRow: View {
 
 struct SessionDetailView: View {
     let session: ChargeSession
-    @Environment(PowerMonitor.self) private var monitor
+    @EnvironmentObject private var monitor: PowerMonitor
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -253,7 +261,7 @@ struct SessionDetailView: View {
     }
 
     private var climatePanel: some View {
-        Panel("Level and temperature", systemImage: "thermometer.variable") {
+        Panel("Level and temperature", systemImage: "thermometer.medium") {
             if session.samples.isEmpty {
                 EmptyNote(text: "No samples recorded.")
             } else {

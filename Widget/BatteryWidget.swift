@@ -76,15 +76,7 @@ struct BatteryWidgetView: View {
     var body: some View {
         let palette = WidgetPalette(scheme)
         content(palette)
-            .containerBackground(for: .widget) {
-                switch family {
-                case .systemSmall, .systemMedium:
-                    LinearGradient(colors: [palette.canvasTop, palette.canvas],
-                                   startPoint: .top, endPoint: .bottom)
-                default:
-                    Color.clear
-                }
-            }
+            .mwWidgetBackground(family: family, palette: palette)
     }
 
     @ViewBuilder
@@ -95,6 +87,36 @@ struct BatteryWidgetView: View {
         case .accessoryRectangular: RectangularBatteryView(entry: entry)
         case .accessoryInline: InlineBatteryView(entry: entry)
         default: SmallBatteryView(entry: entry, palette: palette)
+        }
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func mwWidgetBackground(family: WidgetFamily, palette: WidgetPalette) -> some View {
+        if #available(iOS 17.0, *) {
+            containerBackground(for: .widget) {
+                switch family {
+                case .systemSmall, .systemMedium:
+                    LinearGradient(colors: [palette.canvasTop, palette.canvas],
+                                   startPoint: .top, endPoint: .bottom)
+                default:
+                    Color.clear
+                }
+            }
+        } else {
+            switch family {
+            case .systemSmall, .systemMedium:
+                self
+                    .padding(16)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(
+                        LinearGradient(colors: [palette.canvasTop, palette.canvas],
+                                       startPoint: .top, endPoint: .bottom)
+                    )
+            default:
+                self
+            }
         }
     }
 }
@@ -126,11 +148,14 @@ struct SmallBatteryView: View {
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(palette.muted)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 } else {
                     Text(verbatim: reading.percentText)
                         .font(.system(size: 34, weight: .semibold, design: .rounded))
                         .monospacedDigit()
                         .foregroundStyle(tint)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                 }
                 Spacer(minLength: 6)
                 LevelBar(percent: reading.percent, tint: tint, track: palette.track)
@@ -139,6 +164,7 @@ struct SmallBatteryView: View {
                         Text(verbatim: reading.percentText)
                             .font(.system(size: 11, weight: .semibold, design: .rounded))
                             .monospacedDigit()
+                            .lineLimit(1)
                     }
                     Spacer(minLength: 0)
                     FreshnessLabel(entry: entry)
@@ -177,6 +203,8 @@ struct MediumBatteryView: View {
                                 .font(.system(size: 26, weight: .semibold, design: .rounded))
                                 .monospacedDigit()
                                 .foregroundStyle(tint)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.75)
                         }
                     }
                     .padding(.horizontal, 14)
@@ -197,6 +225,8 @@ struct MediumBatteryView: View {
                         Text(source.caption)
                             .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(palette.muted)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                     }
                     if let temperature = reading.batteryTemperature {
                         HStack(spacing: 4) {
@@ -207,6 +237,8 @@ struct MediumBatteryView: View {
                         }
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(palette.muted)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                     }
                     Spacer(minLength: 0)
                     if let session = entry.lastSession {
@@ -216,6 +248,7 @@ struct MediumBatteryView: View {
                         .font(.system(size: 10))
                         .foregroundStyle(palette.muted)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -315,14 +348,18 @@ struct CircularBatteryView: View {
     var body: some View {
         let reading = entry.reading
         Gauge(value: Double(reading?.percent ?? 0), in: 0...100) {
-            Image(systemName: reading?.symbolName ?? "battery.0percent")
+            Image(systemName: reading?.symbolName ?? "battery.0")
         } currentValueLabel: {
             // While plugged in the centre shows the power going in and the ring shows
             // the level; on battery the centre is the level itself.
             if let reading, reading.externalConnected, let watts = reading.watts {
                 Text(verbatim: "\(Int(watts.rounded()))W")
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
             } else {
                 Text(verbatim: reading?.percent.map(String.init) ?? "—")
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
             }
         }
         .gaugeStyle(.accessoryCircular)
@@ -340,6 +377,7 @@ struct RectangularBatteryView: View {
                     Image(systemName: reading.symbolName)
                     Text(reading.statusTitle)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                 }
                 .font(.headline)
                 .widgetAccentable()
@@ -350,6 +388,7 @@ struct RectangularBatteryView: View {
                         Text(source.caption)
                     }
                     .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                 }
                 HStack(spacing: 4) {
                     Text(verbatim: reading.percentText)
@@ -358,6 +397,7 @@ struct RectangularBatteryView: View {
                 }
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
+                .minimumScaleFactor(0.75)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         } else {
@@ -390,14 +430,13 @@ struct InlineBatteryView: View {
     }
 }
 
-#Preview(as: .systemSmall) {
-    BatteryWidget()
-} timeline: {
-    BatteryEntry.preview
-}
-
-#Preview(as: .systemMedium) {
-    BatteryWidget()
-} timeline: {
-    BatteryEntry.preview
+struct BatteryWidget_Previews: PreviewProvider {
+    static var previews: some View {
+        Group {
+            BatteryWidgetView(entry: .preview)
+                .previewContext(WidgetPreviewContext(family: .systemSmall))
+            BatteryWidgetView(entry: .preview)
+                .previewContext(WidgetPreviewContext(family: .systemMedium))
+        }
+    }
 }

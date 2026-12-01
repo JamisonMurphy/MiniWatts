@@ -1,33 +1,30 @@
 import SwiftUI
 
 struct AdapterView: View {
-    @Environment(PowerMonitor.self) private var monitor
-
-    private var snapshot: PowerSnapshot { monitor.snapshot }
-
     var body: some View {
-        PageScaffold("Adapter", glow: snapshot.isWirelessInput ? .mwWireless : .mwAccent) {
-            if snapshot.externalConnected {
-                headlinePanel
-                identityPanel
-                profilesPanel
-                railsPanel
-                connectionPanel
+        PageScaffold("Adapter", glow: { $0.snapshot.isWirelessInput ? .mwWireless : .mwAccent }) { monitor in
+            if monitor.snapshot.externalConnected {
+                headlinePanel(monitor)
+                identityPanel(monitor.snapshot)
+                profilesPanel(monitor.snapshot)
+                railsPanel(monitor.snapshot)
+                connectionPanel(monitor)
             } else {
                 Panel("Not connected", systemImage: "powerplug") {
                     EmptyNote(text: "Plug in a charger to read its handshake. USB-PD adapters advertise a menu of voltage/current profiles; the phone picks one and this page shows which, alongside what is actually flowing.",
                               systemImage: "cable.connector")
                 }
-                railsPanel
+                railsPanel(monitor.snapshot)
             }
         }
     }
 
     // MARK: Headline
 
-    private var headlinePanel: some View {
-        Panel("Draw vs rating", systemImage: "gauge.with.dots.needle.67percent",
-              trailing: snapshot.adapterSource.map { Text(verbatim: $0) }) {
+    private func headlinePanel(_ monitor: PowerMonitor) -> some View {
+        let snapshot = monitor.snapshot
+        return Panel("Draw vs rating", systemImage: "gauge.medium",
+                     trailing: snapshot.adapterSource.map { Text(verbatim: $0) }) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(snapshot.inputWatts.map(Formatting.watts) ?? "—")
@@ -46,12 +43,20 @@ struct AdapterView: View {
                         .font(.system(size: 13))
                         .foregroundStyle(Color.mwMuted)
                 }
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
 
                 if snapshot.inputWatts != nil, !snapshot.isWirelessInput {
-                    Text("Measured at the phone's USB-C rail (VQ0u × IQ0u). The adapter value is a negotiated ceiling, not a wall-meter reading.")
-                        .font(.caption)
-                        .foregroundStyle(Color.mwMuted)
-                        .fixedSize(horizontal: false, vertical: true)
+                    Group {
+                        if DeviceHardware.isLightning {
+                            Text("Measured at the phone's Lightning rail (VQ0u × IQ0u). The adapter value is a negotiated ceiling, not a wall-meter reading.")
+                        } else {
+                            Text("Measured at the phone's USB-C rail (VQ0u × IQ0u). The adapter value is a negotiated ceiling, not a wall-meter reading.")
+                        }
+                    }
+                    .font(.caption)
+                    .foregroundStyle(Color.mwMuted)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
 
                 if let utilisation = snapshot.adapterUtilisation {
@@ -70,7 +75,7 @@ struct AdapterView: View {
                 } else if snapshot.inputWatts == nil, snapshot.adapterIsWireless {
                     EmptyNote(text: "Wireless charging has no input-current sensor, so there is nothing to compare against the rating. The voltage and current below are the profile the pad negotiated — a ceiling that stays put while the actual draw moves.",
                               systemImage: "wave.3.right")
-                } else if let reason = headroomReason {
+                } else if let reason = headroomReason(for: monitor) {
                     Text(reason)
                         .font(.caption)
                         .foregroundStyle(Color.mwMuted)
@@ -83,7 +88,8 @@ struct AdapterView: View {
     /// The interesting question on this page is why the phone is not pulling the
     /// full rating, so the most likely explanation is spelled out rather than left
     /// for the user to infer from four separate numbers.
-    private var headroomReason: LocalizedStringResource? {
+    private func headroomReason(for monitor: PowerMonitor) -> LocalizedStringResource? {
+        let snapshot = monitor.snapshot
         guard let utilisation = snapshot.adapterUtilisation, utilisation < 0.75 else { return nil }
         if monitor.thermal.state.isThrottling {
             return "Well under the adapter's rating while system thermal pressure is high. Charge current may be limited by iOS."
@@ -100,7 +106,7 @@ struct AdapterView: View {
         // Checked after heat, a hold and a nearly-full battery, because all three
         // explain a low draw on their own. What is left is a phone that would take
         // more if the voltage could stand it.
-        if isSagging {
+        if isSagging(for: monitor) {
             return "The voltage at the port has collapsed well below what was negotiated, and the phone is holding the current down to keep it up. That is the cable or the plugs, not the charger."
         }
         return "Drawing well under the adapter's rating. A thin cable, a shared port, or a profile the phone declined can all do this."
@@ -108,7 +114,7 @@ struct AdapterView: View {
 
     // MARK: Identity
 
-    private var identityPanel: some View {
+    private func identityPanel(_ snapshot: PowerSnapshot) -> some View {
         Panel("Handshake", systemImage: "person.text.rectangle") {
             VStack(spacing: 0) {
                 DetailRow(label: "Name", value: snapshot.adapterName)
@@ -125,7 +131,7 @@ struct AdapterView: View {
 
     // MARK: Profiles
 
-    private var profilesPanel: some View {
+    private func profilesPanel(_ snapshot: PowerSnapshot) -> some View {
         Panel("Advertised profiles", systemImage: "list.bullet.rectangle",
               trailing: snapshot.adapterProfiles.isEmpty ? nil : Text(verbatim: "\(snapshot.adapterProfiles.count)")) {
             if snapshot.adapterProfiles.isEmpty {
@@ -145,10 +151,13 @@ struct AdapterView: View {
 
     /// The raw voltage and current sensors, grouped by which side of the charge IC
     /// they sit on. This is the ground truth behind every derived number above.
-    private var railsPanel: some View {
+    private func railsPanel(_ snapshot: PowerSnapshot) -> some View {
         Panel("Live rails", systemImage: "bolt.horizontal") {
+            let wiredRailName: LocalizedStringResource = DeviceHardware.isLightning
+                ? LocalizedStringResource("Lightning input")
+                : LocalizedStringResource("USB-C input")
             let rails: [RailRow] = [
-                RailRow(id: "usb", name: "USB-C input",
+                RailRow(id: "usb", name: wiredRailName,
                         voltage: snapshot.usbInputVoltage, current: snapshot.usbInputCurrent, tint: .mwAccent),
                 RailRow(id: "wireless", name: "Wireless input",
                         voltage: snapshot.wirelessInputVoltage, current: snapshot.wirelessInputCurrent, tint: .mwWireless),
@@ -158,17 +167,21 @@ struct AdapterView: View {
             VStack(spacing: 10) {
                 ForEach(rails) { rail in
                     let (voltage, current, tint) = (rail.voltage, rail.current, rail.tint)
-                    HStack {
+                    HStack(spacing: 6) {
                         Text(rail.name)
                             .font(.system(size: 13, weight: .medium))
-                        Spacer()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                        Spacer(minLength: 4)
                         Text(voltage.map { String(format: "%.2f V", $0) } ?? "—")
                             .mwMono(size: 12)
                             .foregroundStyle(voltage == nil ? Color.mwMuted : .primary)
+                            .fixedSize()
                         Text(verbatim: "×").font(.caption2).foregroundStyle(Color.mwMuted)
                         Text(current.map { String(format: "%.2f A", $0) } ?? "—")
                             .mwMono(size: 12)
                             .foregroundStyle(current == nil ? Color.mwMuted : .primary)
+                            .fixedSize()
                         Text(watts(voltage, current).map { String(format: "%.1f W", $0) } ?? "—")
                             .mwMono(size: 12, weight: .semibold)
                             .foregroundStyle(tint)
@@ -203,12 +216,14 @@ struct AdapterView: View {
     /// The bad-cable case is exactly where the fit goes quiet: a collapsed rail pins
     /// the current, so there is nothing to fit a slope to. Hence both, with the panel
     /// saying which one it is showing.
-    private var connectionPanel: some View {
-        Panel("Cable and connection", systemImage: "cable.connector.horizontal",
-              trailing: monitor.pathResistance.map { Text("\($0.sampleCount) samples") }) {
-            if let resistance {
+    private func connectionPanel(_ monitor: PowerMonitor) -> some View {
+        let snapshot = monitor.snapshot
+        let sagging = isSagging(for: monitor)
+        return Panel("Cable and connection", systemImage: "cable.connector.horizontal",
+                     trailing: monitor.pathResistance.map { Text("\($0.sampleCount) samples") }) {
+            if let resistance = resistance(for: monitor) {
                 VStack(alignment: .leading, spacing: 12) {
-                    if isSagging { sagBanner }
+                    if sagging { sagBanner }
                     HStack(alignment: .top, spacing: 10) {
                         Metric(caption: "Path resistance",
                                value: String(format: "%.0f", resistance.milliohms),
@@ -221,7 +236,7 @@ struct AdapterView: View {
                         Metric(caption: "Voltage drop",
                                value: snapshot.inputVoltageDropVolts.map { String(format: "%.2f", $0) } ?? "—",
                                unit: "V",
-                               tint: isSagging ? .mwDanger : .primary,
+                               tint: sagging ? .mwDanger : .primary,
                                // Copy with a measurement inside it, so the sentence
                                // is extracted and the number is not.
                                footnote: snapshot.usbInputVoltage.map { Text("\(String(format: "%.2f V", $0)) at the port") },
@@ -247,11 +262,14 @@ struct AdapterView: View {
                         .font(.caption)
                         .foregroundStyle(Color.mwMuted)
                         .fixedSize(horizontal: false, vertical: true)
-                    provenance
+                    provenance(for: monitor)
                 }
             } else if snapshot.isWirelessInput || snapshot.adapterIsWireless {
                 EmptyNote(text: "Wireless charging has no cable and no input-current sensor, so there is nothing to measure.",
                           systemImage: "wave.3.right")
+            } else if snapshot.usbInputVoltage == nil || snapshot.usbInputCurrent == nil {
+                EmptyNote(text: "No wired input voltage/current sensors are available on this device, so path resistance cannot be measured.",
+                          systemImage: "exclamationmark.triangle")
             } else {
                 EmptyNote(text: "Waiting for the phone to draw enough to measure a drop. Below about 150 mA there is nothing to divide.",
                           systemImage: "chart.xyaxis.line")
@@ -262,16 +280,17 @@ struct AdapterView: View {
     /// The resistance to show, and whether it came from the fit or from one sample.
     /// The fit wins when it exists: it needs no reference voltage, so it is the
     /// better number whenever the current has moved enough to produce one.
-    private var resistance: (milliohms: Double, fitted: Bool)? {
+    private func resistance(for monitor: PowerMonitor) -> (milliohms: Double, fitted: Bool)? {
         if let estimate = monitor.pathResistance { return (estimate.milliohms, true) }
-        if let single = snapshot.inputPathMilliohms { return (single, false) }
+        if let single = monitor.snapshot.inputPathMilliohms { return (single, false) }
         return nil
     }
 
     /// The snapshot knows the electrical signature; heat, a hold and a nearly-full
     /// battery are the innocent explanations for the same low draw, and only the
     /// monitor knows about those.
-    private var isSagging: Bool {
+    private func isSagging(for monitor: PowerMonitor) -> Bool {
+        let snapshot = monitor.snapshot
         guard snapshot.isInputSagging, !monitor.thermal.state.isThrottling,
               !snapshot.isChargingOnHold else { return false }
         return (snapshot.percent ?? 0) <= 90
@@ -298,7 +317,7 @@ struct AdapterView: View {
     /// the two methods have to be trusted differently, and a reader deciding whether
     /// to go and buy a cable deserves to know which one they are looking at.
     @ViewBuilder
-    private var provenance: some View {
+    private func provenance(for monitor: PowerMonitor) -> some View {
         let text: Text = {
             if let estimate = monitor.pathResistance {
                 // Both numbers are formatted before they reach the sentence so each
@@ -309,7 +328,7 @@ struct AdapterView: View {
                 let quality = "\(Int(estimate.fitQuality * 100))%"
                 return Text("Fitted over \(spread) of current swing, with \(quality) of it on the line.")
             }
-            let contract = snapshot.adapterVoltageMillivolts.map { String(format: "%.2f V", Double($0) / 1000) } ?? "—"
+            let contract = monitor.snapshot.adapterVoltageMillivolts.map { String(format: "%.2f V", Double($0) / 1000) } ?? "—"
             return Text("From one sample, against the negotiated \(contract). That figure is a ceiling rather than a measurement, so read this as an order of magnitude. Once the current moves — the taper past 80%, thermal throttling, the phone's own load — it is replaced by a fit that needs no reference at all.")
         }()
         text
@@ -407,18 +426,19 @@ struct DetailRow: View {
     }
 
     /// The transport a charge arrived over. Copy, but it is a *value* rather than a
-    /// label, so it is resolved to a `String` here. Two separate `String(localized:)`
+    /// label, so it is resolved to a `String` here. Separate `String(localized:)`
     /// calls rather than one wrapped around a ternary: the extractor reads literals
     /// at the call site, not through a branch.
     static func transportName(wireless: Bool) -> String {
-        wireless ? String(localized: "Wireless") : String(localized: "USB-C")
+        if wireless { return String(localized: "Wireless") }
+        return DeviceHardware.isLightning ? String(localized: "Lightning") : String(localized: "USB-C")
     }
 
     /// Nested IOKit dictionaries arrive as long multi-line strings; those get their
     /// own left-aligned block instead of being crushed into the right column.
     private var isLong: Bool {
         guard let value else { return false }
-        return value.count > 34 || value.contains("\n")
+        return value.count > 28 || value.contains("\n")
     }
 
     var body: some View {

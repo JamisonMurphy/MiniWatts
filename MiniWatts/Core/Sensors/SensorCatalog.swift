@@ -123,11 +123,66 @@ nonisolated enum DeviceForm: Sendable {
     static let current: DeviceForm = PowerSnapshot.modelIdentifier.hasPrefix("iPad") ? .tablet : .phone
 }
 
+/// Hardware capabilities inferred from the model identifier, so copy, port labels
+/// and silhouettes match the device the app is actually running on (e.g. Lightning
+/// and a notch on an iPhone X vs USB-C and Dynamic Island on newer models).
+nonisolated enum DeviceHardware: Sendable {
+    private static func iphoneVersion(_ identifier: String) -> (major: Int, minor: Int)? {
+        guard identifier.hasPrefix("iPhone") else { return nil }
+        let suffix = identifier.dropFirst("iPhone".count)
+        let parts = suffix.split(separator: ",", maxSplits: 1)
+        guard parts.count == 2, let major = Int(parts[0]), let minor = Int(parts[1]) else { return nil }
+        return (major, minor)
+    }
+
+    /// True on Lightning iPhones (everything before iPhone 15, including iPhone 14 Pro
+    /// `iPhone15,2` and 14 Pro Max `iPhone15,3`). False on USB-C iPhones and iPads.
+    static let isLightning: Bool = {
+        guard let (major, minor) = iphoneVersion(PowerSnapshot.modelIdentifier) else { return false }
+        if major < 15 { return true }
+        return major == 15 && minor <= 3
+    }()
+
+    /// True on iPhones with MagSafe (`iPhone13,*` / iPhone 12 and newer, excluding
+    /// iPhone SE 3rd gen `iPhone14,6` and iPhone 16e `iPhone17,5`).
+    static let hasMagSafe: Bool = {
+        let id = PowerSnapshot.modelIdentifier
+        guard let (major, _) = iphoneVersion(id) else { return false }
+        return major >= 13 && id != "iPhone14,6" && id != "iPhone17,5"
+    }()
+
+    /// True on iPhones with a Dynamic Island (`iPhone15,2` / iPhone 14 Pro and newer,
+    /// excluding notched iPhone 16e `iPhone17,5`).
+    static let hasDynamicIsland: Bool = {
+        let id = PowerSnapshot.modelIdentifier
+        guard let (major, minor) = iphoneVersion(id) else { return false }
+        if major > 15 { return id != "iPhone17,5" }
+        return major == 15 && minor >= 2
+    }()
+
+    /// True on notched Face ID iPhones (iPhone X `iPhone10,3`/`iPhone10,6` through
+    /// iPhone 14/14 Plus, plus iPhone 16e `iPhone17,5`).
+    static let hasNotch: Bool = {
+        let id = PowerSnapshot.modelIdentifier
+        guard let (major, minor) = iphoneVersion(id) else { return false }
+        if hasDynamicIsland { return false }
+        if id == "iPhone17,5" { return true }
+        if major < 10 { return false }
+        if major == 10 { return minor == 3 || minor == 6 }
+        if id == "iPhone12,8" || id == "iPhone14,6" { return false }
+        return true
+    }()
+
+    static var wiredPortName: String { isLightning ? "Lightning" : "USB-C" }
+
+    static var phoneSymbol: String {
+        hasDynamicIsland ? "iphone.gen3" : (hasNotch ? "iphone.gen2" : "iphone.gen1")
+    }
+}
+
 nonisolated enum SensorCatalog {
     /// Human labels for the sensors we understand. Everything else keeps its raw name.
     private static let labels: [String: LocalizedStringResource] = [
-        "Charger VQ0u": "USB-C input voltage",
-        "Charger IQ0u": "USB-C input current",
         "Charger VQ1u": "Wireless input voltage",
         "Charger IQ1u": "Wireless input current",
         "Charger VQ0l": "Battery rail voltage",
@@ -142,7 +197,17 @@ nonisolated enum SensorCatalog {
     /// Callers show the hardware name itself in that case — `Charger VQ0u` is not
     /// copy, and must never reach the string catalog as a lookup key.
     static func label(for name: String) -> LocalizedStringResource? {
-        labels[name]
+        // Written at separate return sites rather than in a ternary so the string
+        // extractor emits both Lightning and USB-C entries into the catalog.
+        if name == "Charger VQ0u" {
+            if DeviceHardware.isLightning { return "Lightning input voltage" }
+            return "USB-C input voltage"
+        }
+        if name == "Charger IQ0u" {
+            if DeviceHardware.isLightning { return "Lightning input current" }
+            return "USB-C input current"
+        }
+        return labels[name]
     }
 
     /// Sorts a sensor name into a zone by whole words rather than by substring.
@@ -166,11 +231,11 @@ nonisolated enum SensorCatalog {
         }
         // Order matters: the first zone that matches wins, so the specific names
         // are tested before the ones that would also match something generic.
-        if has("modem", "baseband", "wifi", "antenna", "cellular", "nfc", "uwb", "bt", "radio") { return .radio }
-        if has("cam") { return .camera }
-        if has("wlc", "coil", "magsafe", "wireless", "qi") { return .wirelessCoil }
-        if has("charger", "chg", "tcpm", "usb", "vbus") { return .charger }
-        if has("battery", "batt", "gauge", "gas", "cell", "pack") { return .battery }
+        if has("modem", "baseband", "wifi", "wlan", "antenna", "cellular", "nfc", "uwb", "bt", "radio", "rf") { return .radio }
+        if has("cam", "pearl", "truedepth") { return .camera }
+        if has("wlc", "coil", "magsafe", "wireless", "qi", "inductive") { return .wirelessCoil }
+        if has("charger", "chg", "tcpm", "usb", "vbus", "tigris", "hydra", "tristar", "lightning") { return .charger }
+        if has("battery", "batt", "gauge", "gas", "cell", "pack", "tg0b", "tg0v", "tb0t") { return .battery }
         if has("nand", "ssd", "flash", "nvme") { return .storage }
         if has("display", "lcd", "oled", "backlight") { return .display }
         if has("tdie", "tcal", "soc", "cpu", "gpu", "ane", "pmu", "die",

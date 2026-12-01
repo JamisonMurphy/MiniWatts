@@ -1,10 +1,6 @@
 import SwiftUI
 
 struct ThermalView: View {
-    @Environment(PowerMonitor.self) private var monitor
-
-    private var snapshot: PowerSnapshot { monitor.snapshot }
-    private var unit: TemperatureDisplayUnit { monitor.temperatureUnit }
     private let form = DeviceForm.current
 
     /// One reading per zone, which is what the map draws: the hottest *live* one,
@@ -14,15 +10,16 @@ struct ThermalView: View {
     /// constant pinned at 51.8 °C. That made the SoC blob permanently red and put a
     /// 52° pin on the map while the "Hottest" readout right underneath, which does
     /// exclude it, said 44°. The same screen contradicted itself.
-    private var zoneReadings: [(zone: ThermalZone, celsius: Double)] {
+    private func zoneReadings(for snapshot: PowerSnapshot) -> [(zone: ThermalZone, celsius: Double)] {
         snapshot.temperaturesByZone.compactMap { group in
             group.representative.map { (group.zone, $0) }
         }
     }
 
     var body: some View {
-        PageScaffold("Thermal", glow: glowColor) {
-            statePanel
+        PageScaffold("Thermal", glow: { glowColor(for: $0) }) { monitor in
+            let snapshot = monitor.snapshot
+            statePanel(monitor)
             if snapshot.temperatures.isEmpty {
                 Panel("Sensors", systemImage: "sensor") {
                     EmptyNote(text: snapshot.temperatureWarnings.isEmpty
@@ -31,16 +28,16 @@ struct ThermalView: View {
                               systemImage: "exclamationmark.triangle")
                 }
                 if !snapshot.temperatureWarnings.isEmpty {
-                    temperatureWarningsPanel
+                    temperatureWarningsPanel(snapshot)
                 }
             } else {
-                mapPanel
-                trendPanel
+                mapPanel(monitor)
+                trendPanel(monitor)
                 if !snapshot.temperatureWarnings.isEmpty {
-                    temperatureWarningsPanel
+                    temperatureWarningsPanel(snapshot)
                 }
                 ForEach(snapshot.temperaturesByZone) { group in
-                    zonePanel(group)
+                    zonePanel(group, unit: monitor.temperatureUnit)
                 }
                 modelNote
             }
@@ -66,33 +63,34 @@ struct ThermalView: View {
         }
     }
 
-    private var glowColor: Color {
-        snapshot.hottestSensor.map { Color.mwTemperature($0.value) } ?? .mwAccent
+    private func glowColor(for monitor: PowerMonitor) -> Color {
+        monitor.snapshot.hottestSensor.map { Color.mwTemperature($0.value) } ?? .mwAccent
     }
 
     // MARK: System verdict
 
-    private var statePanel: some View {
-        Panel("System thermal state", systemImage: "cpu",
-              trailing: Text(verbatim: Formatting.duration(Date.now.timeIntervalSince(monitor.thermal.stateSince)))) {
+    private func statePanel(_ monitor: PowerMonitor) -> some View {
+        let tint = stateTint(for: monitor.thermal.state)
+        return Panel("System thermal state", systemImage: "cpu",
+                     trailing: Text(verbatim: Formatting.duration(Date.now.timeIntervalSince(monitor.thermal.stateSince)))) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .center, spacing: 12) {
                     Image(systemName: monitor.thermal.state.symbol)
                         .font(.system(size: 26, weight: .semibold))
-                        .foregroundStyle(stateTint)
+                        .foregroundStyle(tint)
                         .frame(width: 40)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(monitor.thermal.state.title)
                             .mwReadout(size: 24)
-                            .foregroundStyle(stateTint)
+                            .foregroundStyle(tint)
                         Text(monitor.thermal.state.chargingEffect)
                             .font(.caption)
                             .foregroundStyle(Color.mwMuted)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                severityMeter
-                if snapshot.externalConnected, monitor.thermal.state.isThrottling {
+                severityMeter(for: monitor.thermal.state)
+                if monitor.snapshot.externalConnected, monitor.thermal.state.isThrottling {
                     Text("Charge power below the adapter's rating right now is expected: system thermal pressure may be limiting current.")
                         .font(.caption2)
                         .foregroundStyle(Color.mwDanger)
@@ -102,23 +100,24 @@ struct ThermalView: View {
         }
     }
 
-    private var stateTint: Color {
-        switch monitor.thermal.state {
+    private func stateTint(for state: ProcessInfo.ThermalState) -> Color {
+        switch state {
         case .nominal: return .mwBattery
         case .fair: return .mwLoss
         default: return .mwDanger
         }
     }
 
-    private var severityMeter: some View {
-        VStack(spacing: 5) {
+    private func severityMeter(for currentState: ProcessInfo.ThermalState) -> some View {
+        let tint = stateTint(for: currentState)
+        return VStack(spacing: 5) {
             GeometryReader { geometry in
                 ZStack(alignment: .leading) {
                     Capsule().fill(Color.mwMuted.opacity(0.15))
                     Capsule()
                         .fill(LinearGradient(colors: [.mwBattery, .mwLoss, .mwDanger],
                                              startPoint: .leading, endPoint: .trailing))
-                        .frame(width: geometry.size.width * monitor.thermal.state.severity)
+                        .frame(width: geometry.size.width * currentState.severity)
                 }
             }
             .frame(height: 6)
@@ -127,21 +126,23 @@ struct ThermalView: View {
                         id: \.rawValue) { state in
                     Text(state.title)
                         .font(.system(size: 9, weight: .medium))
-                        .foregroundStyle(state == monitor.thermal.state ? stateTint : Color.mwMuted)
+                        .foregroundStyle(state == currentState ? tint : Color.mwMuted)
                         .frame(maxWidth: .infinity)
                 }
             }
         }
-        .animation(.easeInOut(duration: 0.4), value: monitor.thermal.state)
+        .animation(.easeInOut(duration: 0.4), value: currentState)
     }
 
     // MARK: Map
 
-    private var mapPanel: some View {
-        Panel("Heat map · schematic", systemImage: form == .tablet ? "ipad" : "iphone.gen3",
-              trailing: Text("\(snapshot.temperatures.count) sensors")) {
+    private func mapPanel(_ monitor: PowerMonitor) -> some View {
+        let snapshot = monitor.snapshot
+        let unit = monitor.temperatureUnit
+        return Panel("Heat map · schematic", systemImage: form == .tablet ? "ipad" : DeviceHardware.phoneSymbol,
+                     trailing: Text("\(snapshot.temperatures.count) sensors")) {
             VStack(spacing: 12) {
-                DeviceHeatMap(readings: zoneReadings,
+                DeviceHeatMap(readings: zoneReadings(for: snapshot),
                               form: form,
                               unit: unit,
                               height: form == .tablet ? 320 : 250)
@@ -168,7 +169,7 @@ struct ThermalView: View {
                                value: snapshot.batteryTemperature.map { unit.number($0) } ?? "—",
                                unit: unit.symbol,
                                tint: snapshot.batteryTemperature.map { Color.mwTemperature($0) } ?? .primary,
-                               footnote: batteryTemperatureSource,
+                               footnote: batteryTemperatureSource(for: snapshot),
                                size: 22)
                         Metric(caption: "Charge IC",
                                value: snapshot.chargerTemperature.map { unit.number($0) } ?? "—",
@@ -195,13 +196,13 @@ struct ThermalView: View {
         }
     }
 
-    private var trendPanel: some View {
+    private func trendPanel(_ monitor: PowerMonitor) -> some View {
         Panel("Hottest sensor, last 3 minutes", systemImage: "chart.line.uptrend.xyaxis") {
-            LiveTemperatureChart(samples: monitor.live, unit: unit)
+            LiveTemperatureChart(samples: monitor.live, unit: monitor.temperatureUnit)
         }
     }
 
-    private var temperatureWarningsPanel: some View {
+    private func temperatureWarningsPanel(_ snapshot: PowerSnapshot) -> some View {
         Panel("Excluded from derived temperatures", systemImage: "exclamationmark.triangle") {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(snapshot.temperatureWarnings, id: \.self) { warning in
@@ -217,7 +218,7 @@ struct ThermalView: View {
     /// Where the battery figure came from. Usually a HID sensor; on the simulator —
     /// and anywhere else the registry is not filtered — it is the registry itself,
     /// which is a different provenance and worth saying so.
-    private var batteryTemperatureSource: Text? {
+    private func batteryTemperatureSource(for snapshot: PowerSnapshot) -> Text? {
         if snapshot.registryTemperature != nil { return Text(verbatim: "IOPMPowerSource") }
         if snapshot.batteryTemperatureReadings.count > 1 {
             return Text(verbatim: "median of \(snapshot.batteryTemperatureReadings.count) battery sensors")
@@ -243,7 +244,7 @@ struct ThermalView: View {
         return (Text(label), source)
     }
 
-    private func zonePanel(_ group: ZoneTemperatures) -> some View {
+    private func zonePanel(_ group: ZoneTemperatures, unit: TemperatureDisplayUnit) -> some View {
         Panel(group.zone.title, systemImage: group.zone.symbol,
               trailing: group.representative.map { Text(verbatim: unit.reading($0)) }) {
             VStack(spacing: 10) {

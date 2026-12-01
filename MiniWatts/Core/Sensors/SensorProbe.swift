@@ -12,11 +12,13 @@ actor SensorProbe {
         let snapshot: PowerSnapshot
         let sources: [[String: Any]]
         let serviceCount: Int
+        let powerServiceCount: Int
     }
 
     nonisolated let batteryAvailable: Bool
     nonisolated let hidAvailable: Bool
     nonisolated let initialServiceCount: Int
+    nonisolated let initialPowerServiceCount: Int
 
     private let battery: IOKitBattery?
     private let sensors: HIDSensors?
@@ -29,6 +31,7 @@ actor SensorProbe {
         batteryAvailable = battery != nil
         hidAvailable = sensors != nil
         initialServiceCount = sensors?.serviceCount ?? 0
+        initialPowerServiceCount = sensors?.powerServiceCount ?? 0
     }
 
     /// Preserve the old tick order: read the known services first, then update the
@@ -41,7 +44,8 @@ actor SensorProbe {
         }
         return Result(snapshot: snapshot,
                       sources: sources,
-                      serviceCount: sensors?.serviceCount ?? 0)
+                      serviceCount: sensors?.serviceCount ?? 0,
+                      powerServiceCount: sensors?.powerServiceCount ?? 0)
     }
 
     /// Shortcuts needs a fresh reading even while the foreground tick is paused.

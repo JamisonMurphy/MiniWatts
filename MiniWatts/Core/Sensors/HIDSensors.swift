@@ -61,6 +61,8 @@ nonisolated final class HIDSensors {
     /// One HID service as the system reports it, before any value is read.
     struct ServiceInfo: Identifiable, Hashable, Sendable {
         let name: String
+        /// Four-character SMC key from `LocationID`, or empty when absent/non-ASCII.
+        let key: String
         let usagePage: Int
         let usage: Int
         /// Names and usage pairs can repeat. Keep the discovery index in the
@@ -122,6 +124,7 @@ nonisolated final class HIDSensors {
 
     var isEmpty: Bool { services.isEmpty }
     var serviceCount: Int { services.count }
+    var powerServiceCount: Int { services.filter { $0.usagePage == Self.powerUsagePage }.count }
 
     /// Re-enumerates the sensor services. Cheap enough to call every few seconds;
     /// the charger's sensors only appear once something is plugged in.
@@ -180,6 +183,7 @@ nonisolated final class HIDSensors {
         // debug view looked dead.
         let all = discover(matching: nil, eventType: 0).enumerated().map { index, service in
             ServiceInfo(name: service.name,
+                        key: service.key,
                         usagePage: service.usagePage,
                         usage: service.usage,
                         index: index)

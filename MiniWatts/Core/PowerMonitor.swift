@@ -1,5 +1,5 @@
+import Combine
 import Foundation
-import Observation
 
 /// One point in the rolling live chart.
 nonisolated struct LiveSample: Identifiable, Hashable {
@@ -12,59 +12,58 @@ nonisolated struct LiveSample: Identifiable, Hashable {
 
 /// Drives every probe on a one-second tick and merges the results into one
 /// observable object the whole UI reads from.
-@Observable
-final class PowerMonitor {
+final class PowerMonitor: ObservableObject {
     // MARK: Published state
 
-    private(set) var snapshot = PowerSnapshot()
-    private(set) var live: [LiveSample] = []
-    private(set) var devices: [ExternalBatteryDevice] = []
-    private(set) var sessions: [ChargeSession] = []
-    private(set) var currentSession: ChargeSession?
-    private(set) var sessionTotals = EnergyTotals()
+    @Published private(set) var snapshot = PowerSnapshot()
+    @Published private(set) var live: [LiveSample] = []
+    @Published private(set) var devices: [ExternalBatteryDevice] = []
+    @Published private(set) var sessions: [ChargeSession] = []
+    @Published private(set) var currentSession: ChargeSession?
+    @Published private(set) var sessionTotals = EnergyTotals()
     /// Watts estimated from how fast the percentage moves. The only way to see
     /// discharge power: no discharge-current sensor is exposed to a sandboxed app.
-    private(set) var rateEstimateWatts: Double?
+    @Published private(set) var rateEstimateWatts: Double?
     /// Time to 80 % and to full, from the same level changes, while charging. See
     /// `ChargeForecast`.
-    private(set) var chargeForecast: ChargeForecast?
+    @Published private(set) var chargeForecast: ChargeForecast?
     /// The level's rise against the cell sensors over the same stretch, while
     /// charging. See `LevelRateCheck`.
-    private(set) var levelRateCheck: LevelRateCheck?
+    @Published private(set) var levelRateCheck: LevelRateCheck?
     /// Resistance of the whole charging path — charger, cable, both plugs — inferred
     /// from how the port voltage sags as the current rises. Nil until the current
     /// has moved far enough for the fit to mean anything. See `PathResistanceMeter`.
-    private(set) var pathResistance: PathResistanceEstimate?
-    private(set) var diagnostics: [String] = []
+    @Published private(set) var pathResistance: PathResistanceEstimate?
+    @Published private(set) var diagnostics: [String] = []
     /// Every power source powerd reports, not just the internal battery.
     ///
     /// BatteryCenter is built on this same list — it has a `_BCPowerSourceController`
     /// and registers for power-source change notifications — so if accessories are
     /// reachable at all from a sandboxed app, they show up here.
-    private(set) var powerSources: [[String: Any]] = []
+    @Published private(set) var powerSources: [[String: Any]] = []
     /// False until the session file has been read. Nothing is written before then:
     /// the load is asynchronous now, and a save that landed first would overwrite
     /// the whole history with an empty array.
-    private(set) var isLoaded = false
+    @Published private(set) var isLoaded = false
 
     /// Whether to hold the screen awake while the phone is plugged in.
     ///
     /// The screen locking is what used to end a charge session two minutes in — the
     /// tick stops with the app, and a full charge could never be recorded. Applied
     /// by `RootView`, which is where UIKit belongs; `Core` stays UI-free.
-    var keepScreenAwakeWhileCharging: Bool {
+    @Published var keepScreenAwakeWhileCharging: Bool {
         didSet { UserDefaults.standard.set(keepScreenAwakeWhileCharging, forKey: Self.keepAwakeKey) }
     }
 
     /// Whether to show the charging live activity on the Lock Screen, in the Dynamic
     /// Island and in StandBy. Applied by `RootView`, like the setting above.
-    var showsLiveActivityWhileCharging: Bool {
+    @Published var showsLiveActivityWhileCharging: Bool {
         didSet { UserDefaults.standard.set(showsLiveActivityWhileCharging, forKey: Self.liveActivityKey) }
     }
 
     /// The reading used by the compact Dynamic Island presentation. This changes
     /// presentation only; the activity remains charger-bound.
-    var liveActivityMetric: LiveActivityMetric {
+    @Published var liveActivityMetric: LiveActivityMetric {
         didSet {
             UserDefaults.standard.set(liveActivityMetric.rawValue,
                                       forKey: Self.liveActivityMetricKey)
@@ -74,7 +73,7 @@ final class PowerMonitor {
     /// Celsius, Fahrenheit, or whatever the system's region asks for (#25). Kept in
     /// the standard defaults like every other setting, and mirrored into the App
     /// Group's so the widget extension can follow it.
-    var temperatureUnitSetting: TemperatureUnitSetting {
+    @Published var temperatureUnitSetting: TemperatureUnitSetting {
         didSet {
             UserDefaults.standard.set(temperatureUnitSetting.rawValue, forKey: TemperatureUnitSetting.storageKey)
             TemperatureUnitSetting.sharedDefaults?.set(temperatureUnitSetting.rawValue,
@@ -106,11 +105,25 @@ final class PowerMonitor {
         }
     }
 
-    var configuredBatteryWattHours: Double {
+    @Published var configuredBatteryWattHours: Double {
         didSet { UserDefaults.standard.set(configuredBatteryWattHours, forKey: Self.wattHoursKey) }
     }
 
     var sensorsAvailable: Bool { sensorServiceCount > 0 }
+    /// Whether HID voltage/current (`0xff08`) power rails are available.
+    ///
+    /// Separate from `sensorsAvailable`, which counts temperature services too:
+    /// an older PMU such as the iPhone X's A11 can expose temperature sensors
+    /// without any `0xff08` power rails. Also tolerates the one-tick lag after a
+    /// plug event when `SensorProbe.read()` rescans `0xff08` services *after*
+    /// taking that tick's snapshot, so newly discovered rails do not flash a
+    /// false warning before they are read on the following tick.
+    var powerSensorsAvailable: Bool {
+        if hasObservedPowerSensors { return true }
+        if powerSensorServiceCount > 0, !rescannedWhilePlugged { return true }
+        if snapshot.sensors.isEmpty { return sensorsAvailable }
+        return snapshot.sensors.contains { $0.kind == .voltage || $0.kind == .current }
+    }
     var deviceModelIdentifier: String {
         #if targetEnvironment(simulator)
         return "\(PowerSnapshot.modelIdentifier) (simulator)"
@@ -134,12 +147,16 @@ final class PowerMonitor {
     /// - iPhone 17 Pro Max (iPhone18,2): 5,088 mAh × 3.87 V, 19.7 Wh, ChargeSpeed's
     ///   figure, which its author notes was not checked against a source. That is the
     ///   eSIM-only pack; models with a SIM tray are listed smaller.
+    /// - iPhone X (iPhone10,3 Global/CDMA; iPhone10,6 GSM): 2,716 mAh × 3.81 V,
+    ///   10.35 Wh in iFixit's teardown and Apple's pack rating.
     static let modelRating: ModelRating? = {
         switch PowerSnapshot.modelIdentifier {
         case "iPhone19,3", "iPhone19,7":
             return ModelRating(wattHours: 21.75, source: "iFixit teardown, 5,567 mAh")
         case "iPhone18,2":
             return ModelRating(wattHours: 19.7, source: "5,088 mAh × 3.87 V")
+        case "iPhone10,3", "iPhone10,6":
+            return ModelRating(wattHours: 10.35, source: "iFixit teardown, 2,716 mAh × 3.81 V")
         default:
             return nil
         }
@@ -198,7 +215,10 @@ final class PowerMonitor {
     private var stableHoldState: ChargeHoldState?
     private var holdCandidate: ChargeHoldState?
     private var holdCandidateSince: Date?
-    private var sensorServiceCount: Int = 0
+    @Published private var sensorServiceCount: Int = 0
+    @Published private var powerSensorServiceCount: Int = 0
+    @Published private var hasObservedPowerSensors = false
+    @Published private var rescannedWhilePlugged = false
     /// Why the session history came up empty, when the file was there and could not
     /// be read. Kept apart from `diagnostics` because that list is rebuilt whenever
     /// the sensor count changes — on the first plug event, an appended line was gone.
@@ -217,6 +237,7 @@ final class PowerMonitor {
         temperatureUnitSetting = defaults.string(forKey: TemperatureUnitSetting.storageKey)
             .flatMap(TemperatureUnitSetting.init(rawValue:)) ?? .automatic
         sensorServiceCount = probeService.initialServiceCount
+        powerSensorServiceCount = probeService.initialPowerServiceCount
         collectDiagnostics()
         Task { await loadStoredSessions() }
     }
@@ -289,11 +310,15 @@ final class PowerMonitor {
         // Only Raw data reads this. It used to be assigned under `#if DEBUG`, when that
         // screen was Debug-only; now that the page ships, the guard made its "powerd
         // power sources" panel report none in every release build — a false statement
-        // on the one page whose job is to show what the probes actually returned. The
-        // write costs nothing while that page is closed: `@Observable` invalidates only
-        // views that read the property, and no other view does.
+        // on the one page whose job is to show what the probes actually returned.
         powerSources = result.sources
         snapshot = current
+        if !hasObservedPowerSensors,
+           current.sensors.contains(where: { $0.kind == .voltage || $0.kind == .current }) {
+            hasObservedPowerSensors = true
+        }
+        powerSensorServiceCount = result.powerServiceCount
+        rescannedWhilePlugged = (lastExternalConnected == true && current.externalConnected)
         if sensorServiceCount != result.serviceCount {
             sensorServiceCount = result.serviceCount
             collectDiagnostics()
@@ -666,6 +691,11 @@ final class PowerMonitor {
             // the battery side and says so. A measured zero is still a reading: a
             // phone sitting at 100 % on a charger is genuinely taking nothing.
             if let watts = snapshot.batteryWatts { return (max(watts, 0), "into battery") }
+            // On models whose PMU exposes no `0xff08` power rails at all, fall back
+            // to the %-rate estimate once the level has risen twice while charging.
+            if snapshot.isCharging, let watts = rateEstimateWatts, watts > 0 {
+                return (watts, "into battery (%-rate estimate)")
+            }
             return nil
         }
         if let watts = snapshot.batteryWatts, watts != 0 { return (abs(watts), "drawn from battery") }

@@ -2,48 +2,34 @@ import SwiftUI
 import WidgetKit
 
 struct SettingsView: View {
-    @Environment(PowerMonitor.self) private var monitor
-    @Environment(FloatingMeterController.self) private var floatingMeter
+    @EnvironmentObject private var monitor: PowerMonitor
+    @EnvironmentObject private var floatingMeter: FloatingMeterController
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        @Bindable var monitor = monitor
-        @Bindable var floatingMeter = floatingMeter
         NavigationStack {
             ZStack {
                 Backdrop(glow: .mwAccent, glowIntensity: 0.6)
-                ScrollView {
-                    VStack(spacing: 14) {
-                        recordingPanel(keepAwake: $monitor.keepScreenAwakeWhileCharging)
-                        unitsPanel(temperature: $monitor.temperatureUnitSetting)
-                        glancesPanel(liveActivity: $monitor.showsLiveActivityWhileCharging,
-                                     metric: $monitor.liveActivityMetric)
-                        floatingPanel(showPower: $floatingMeter.showPower,
-                                      showTemperatures: $floatingMeter.showTemperatures,
-                                      layout: $floatingMeter.layout,
-                                      temperatureSelection: $floatingMeter.temperatureSelection)
-                        capacityPanel(capacity: $monitor.configuredBatteryWattHours)
-                        devicePanel
-                        aboutPanel
-                        rawDataLink
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 24)
-                    // Pinned to the container's width so nothing inside can widen the
-                    // scroll content. A paragraph inside an HStack reports an enormous
-                    // ideal width — the text unwrapped onto one line — and
-                    // `.frame(maxWidth: .infinity)` only expands, it does not clamp, so
-                    // that width propagates up and the page starts scrolling sideways.
-                    // The cap is part of the pin: see `PageScaffold`.
-                    .containerRelativeFrame(.horizontal) { width, _ in min(width, 760) }
-                    .frame(maxWidth: .infinity)
+                SingleColumnScroll {
+                    recordingPanel(keepAwake: $monitor.keepScreenAwakeWhileCharging)
+                    unitsPanel(temperature: $monitor.temperatureUnitSetting)
+                    glancesPanel(liveActivity: $monitor.showsLiveActivityWhileCharging,
+                                 metric: $monitor.liveActivityMetric)
+                    floatingPanel(showPower: $floatingMeter.showPower,
+                                  showTemperatures: $floatingMeter.showTemperatures,
+                                  layout: $floatingMeter.layout,
+                                  temperatureSelection: $floatingMeter.temperatureSelection)
+                    capacityPanel(capacity: $monitor.configuredBatteryWattHours)
+                    devicePanel
+                    aboutPanel
+                    rawDataLink
                 }
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             // A widget shows the battery temperature too. Asked from the foreground, the
             // reload does not count against its refresh budget.
-            .onChange(of: monitor.temperatureUnitSetting) {
+            .mwOnChange(of: monitor.temperatureUnitSetting) { _ in
                 WidgetCenter.shared.reloadAllTimelines()
             }
             .toolbar {
@@ -119,10 +105,16 @@ struct SettingsView: View {
                     .pickerStyle(.menu)
                 }
 
-                Text("The compact Dynamic Island shows this reading. Press and hold it to see power, SoC, battery and hottest-component temperatures together.")
-                    .font(.caption)
-                    .foregroundStyle(Color.mwMuted)
-                    .fixedSize(horizontal: false, vertical: true)
+                Group {
+                    if DeviceHardware.hasDynamicIsland {
+                        Text("The compact Dynamic Island shows this reading. Press and hold it to see power, SoC, battery and hottest-component temperatures together.")
+                    } else {
+                        Text("The Lock Screen activity highlights this reading alongside power, SoC, battery and hottest-component temperatures.")
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(Color.mwMuted)
+                .fixedSize(horizontal: false, vertical: true)
                 Text("The activity starts while a charger is connected and MiniWatts is in front, refreshes while MiniWatts runs, and marks the reading paused once the app is suspended. Unplug with MiniWatts running and it ends two minutes later; unplug while it is suspended and it stays until MiniWatts runs again. Tap End on the activity to close it at any time.")
                     .font(.caption)
                     .foregroundStyle(Color.mwMuted)

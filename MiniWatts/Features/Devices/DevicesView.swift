@@ -1,12 +1,10 @@
 import SwiftUI
 
 struct DevicesView: View {
-    @Environment(PowerMonitor.self) private var monitor
-
     /// One card per accessory. BatteryCenter hands back a separate `BCBatteryDevice`
     /// for each piece of a multi-part accessory — left earbud, right earbud, case —
     /// so entries sharing a `groupName` are gathered back into one card here.
-    private var groups: [DeviceGroup] {
+    private func groups(for monitor: PowerMonitor) -> [DeviceGroup] {
         let accessories = monitor.devices.filter { !$0.isInternal }
         return Dictionary(grouping: accessories) { $0.groupName ?? $0.id }
             .map { DeviceGroup(id: $0.key,
@@ -15,19 +13,20 @@ struct DevicesView: View {
     }
 
     var body: some View {
-        PageScaffold("Devices", glow: .mwWireless) {
-            thisPhonePanel
-            if groups.isEmpty {
-                accessoriesPlaceholder
+        PageScaffold("Devices", glow: { _ in .mwWireless }) { monitor in
+            let deviceGroups = groups(for: monitor)
+            thisPhonePanel(monitor)
+            if deviceGroups.isEmpty {
+                accessoriesPlaceholder(monitor)
             } else {
-                ForEach(groups) { group in
+                ForEach(deviceGroups) { group in
                     DeviceCard(group: group)
                 }
             }
         }
     }
 
-    private var thisPhonePanel: some View {
+    private func thisPhonePanel(_ monitor: PowerMonitor) -> some View {
         let snapshot = monitor.snapshot
         // An iPad was shown with an iPhone's glyph (#13).
         let isTablet = DeviceForm.current == .tablet
@@ -35,7 +34,7 @@ struct DevicesView: View {
                      trailing: Text(verbatim: monitor.deviceModelIdentifier)) {
             VStack(spacing: 12) {
                 HStack(alignment: .center, spacing: 14) {
-                    Image(systemName: isTablet ? "ipad" : "iphone.gen3")
+                    Image(systemName: isTablet ? "ipad" : DeviceHardware.phoneSymbol)
                         .font(.system(size: 30, weight: .light))
                         .foregroundStyle(Color.mwAccent)
                     VStack(alignment: .leading, spacing: 2) {
@@ -75,7 +74,7 @@ struct DevicesView: View {
     /// is not in a position to keep: what is in the way is a denied XPC call, not an
     /// unwritten screen. `EmptyNote` is the component for a probe that legitimately has
     /// nothing to report, and this is one.
-    private var accessoriesPlaceholder: some View {
+    private func accessoriesPlaceholder(_ monitor: PowerMonitor) -> some View {
         Panel("Accessories", systemImage: "airpods") {
             EmptyNote(text: monitor.batteryCenterStatus
                       ?? "Accessory battery levels aren't available on this version of iOS.")

@@ -90,6 +90,9 @@ struct ChargeActivityLockScreenView: View {
                 Text(verbatim: reading.percentText)
                     .font(.system(size: 22, weight: .semibold, design: .rounded))
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .layoutPriority(1)
             }
             SecondaryMetrics(state: state, palette: palette)
                 .opacity(context.isStale ? 0.55 : 1)
@@ -133,12 +136,14 @@ private struct PrimaryMetricView: View {
             }
             .foregroundStyle(isStale ? palette.muted : palette.tint(for: state))
             .lineLimit(1)
+            .minimumScaleFactor(0.8)
             .layoutPriority(1)
 
             caption
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(palette.muted)
                 .lineLimit(1)
+                .minimumScaleFactor(0.8)
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(label(for: state.selectedMetric))
@@ -230,14 +235,17 @@ struct ActivityFootnote: View {
                 Text("Since \(Text(context.attributes.startedAt, style: .time))")
             }
             // The one way to close the activity while MiniWatts is suspended or killed:
-            // iOS wakes the app to perform the intent.
-            Button(intent: EndChargeActivityIntent()) {
-                Label("End", systemImage: "xmark")
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2)
-                    .background(Capsule().fill(palette.track))
+            // iOS wakes the app to perform the intent. Interactive Live Activity buttons
+            // require iOS 17; on iOS 16 users swipe the banner or open MiniWatts.
+            if #available(iOS 17.0, *) {
+                Button(intent: EndChargeActivityIntent()) {
+                    Label("End", systemImage: "xmark")
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(palette.track))
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
         }
         .font(.system(size: 12, weight: .medium))
         .foregroundStyle(palette.muted)
@@ -283,7 +291,7 @@ private func symbol(for metric: LiveActivityMetric) -> String {
     switch metric {
     case .chargingPower: "bolt.fill"
     case .socTemperature: "cpu"
-    case .batteryTemperature: "battery.75percent"
+    case .batteryTemperature: "battery.75"
     case .hottestTemperature: "thermometer.high"
     }
 }
@@ -327,22 +335,27 @@ private func formattedValue(
     return shortValue(for: metric, state: state)
 }
 
-#Preview("Lock Screen", as: .content,
-         using: ChargeActivityAttributes(startedAt: .now.addingTimeInterval(-1_800),
-                                         startPercent: 41)) {
-    ChargeLiveActivity()
-} contentStates: {
-    ChargeActivityContentState(
-        reading: ChargeReading(date: .now,
-                               percent: 72,
-                               externalConnected: true,
-                               isCharging: true,
-                               watts: 18.4,
-                               source: .charger,
-                               batteryTemperature: 33.6),
-        socTemperature: 39.2,
-        hottestTemperature: 41.3,
-        hottestSensorName: "PMU tdie1",
-        selectedMetric: .chargingPower
-    )
+struct ChargeLiveActivity_Previews: PreviewProvider {
+    static var previews: some View {
+        let attributes = ChargeActivityAttributes(
+            startedAt: .now.addingTimeInterval(-1_800),
+            startPercent: 41
+        )
+        let state = ChargeActivityContentState(
+            reading: ChargeReading(date: .now,
+                                   percent: 72,
+                                   externalConnected: true,
+                                   isCharging: true,
+                                   watts: 18.4,
+                                   source: .charger,
+                                   batteryTemperature: 33.6),
+            socTemperature: 39.2,
+            hottestTemperature: 41.3,
+            hottestSensorName: "PMU tdie1",
+            selectedMetric: .chargingPower
+        )
+        attributes
+            .previewContext(state, viewKind: .content)
+            .previewDisplayName("Lock Screen")
+    }
 }

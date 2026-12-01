@@ -77,7 +77,7 @@ nonisolated struct FloatingMeterData: Hashable {
 /// remains mounted behind `RootView`, so changing a preference cannot move or tear
 /// down the active Picture in Picture source.
 struct FloatingMeterPreview: View {
-    let controller: FloatingMeterController
+    @ObservedObject var controller: FloatingMeterController
 
     var body: some View {
         GeometryReader { geometry in
@@ -149,7 +149,7 @@ struct FloatingMeterTelemetryFrame: View {
                 Label {
                     Text(verbatim: "\(percent)%")
                 } icon: {
-                    Image(systemName: "battery.75percent")
+                    Image(systemName: "battery.75")
                 }
                 .font(.system(size: 17, weight: .semibold, design: .rounded))
                 .foregroundStyle(.green)
@@ -259,7 +259,7 @@ struct FloatingMeterTelemetryFrame: View {
                              symbol: "cpu", compact: compact)
         case .battery:
             temperatureFocus("Battery", value: data?.batteryTemperature,
-                             symbol: "battery.75percent", compact: compact)
+                             symbol: "battery.75", compact: compact)
         case .charger:
             temperatureFocus("Charger", value: data?.chargerTemperature,
                              symbol: "powerplug.fill", compact: compact)
@@ -278,7 +278,7 @@ struct FloatingMeterTelemetryFrame: View {
         let soc = temperatureCell("SoC", value: data?.socTemperature,
                                   symbol: "cpu", compact: compact)
         let battery = temperatureCell("Battery", value: data?.batteryTemperature,
-                                      symbol: "battery.75percent", compact: compact)
+                                      symbol: "battery.75", compact: compact)
         let charger = temperatureCell("Charger", value: data?.chargerTemperature,
                                       symbol: "powerplug.fill", compact: compact)
         let hottest = temperatureCell("Hottest", value: data?.hottestTemperature,

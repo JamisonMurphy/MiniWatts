@@ -5,7 +5,7 @@ import UIKit
 /// of the app possible: sensor names differ between iPhone models, so the way to
 /// support a new one is to read the inventory here and extend `SensorCatalog`.
 struct DebugView: View {
-    @Environment(PowerMonitor.self) private var monitor
+    @EnvironmentObject private var monitor: PowerMonitor
     @State private var inventory: [HIDSensors.ServiceInfo] = []
     @State private var accessory: AccessoryProbe.Report?
     @State private var copied = false
@@ -22,30 +22,18 @@ struct DebugView: View {
     var body: some View {
         ZStack {
             Backdrop(glow: .mwMuted, glowIntensity: 0.5)
-            ScrollView {
-                VStack(spacing: 14) {
-                    diagnosticsPanel
-                    sensorsPanel
-                    temperatureWarningsPanel
-                    inventoryPanel
-                    accessoryPanel
-                    dictionaryPanel("IOPMPowerSource", systemImage: "cpu", dictionary: monitor.snapshot.registry)
-                    dictionaryPanel("powerd power source", systemImage: "battery.100", dictionary: monitor.snapshot.powerSource)
-                    dictionaryPanel("Adapter details", systemImage: "powerplug", dictionary: monitor.snapshot.adapterDetails)
-                    dictionaryPanel("Charge status", systemImage: "pause.circle", dictionary: monitor.snapshot.chargeStatus)
-                    powerSourcesPanel
-                    batteryCenterPanel
-                }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 24)
-                // Pinned to the container's width so nothing inside can widen the
-                // scroll content. A paragraph inside an HStack reports an enormous
-                // ideal width — the text unwrapped onto one line — and
-                // `.frame(maxWidth: .infinity)` only expands, it does not clamp, so
-                // that width propagates up and the page starts scrolling sideways.
-                // The cap is part of the pin: see `PageScaffold`.
-                .containerRelativeFrame(.horizontal) { width, _ in min(width, 760) }
-                .frame(maxWidth: .infinity)
+            SingleColumnScroll {
+                diagnosticsPanel
+                sensorsPanel
+                temperatureWarningsPanel
+                inventoryPanel
+                accessoryPanel
+                dictionaryPanel("IOPMPowerSource", systemImage: "cpu", dictionary: monitor.snapshot.registry)
+                dictionaryPanel("powerd power source", systemImage: "battery.100", dictionary: monitor.snapshot.powerSource)
+                dictionaryPanel("Adapter details", systemImage: "powerplug", dictionary: monitor.snapshot.adapterDetails)
+                dictionaryPanel("Charge status", systemImage: "pause.circle", dictionary: monitor.snapshot.chargeStatus)
+                powerSourcesPanel
+                batteryCenterPanel
             }
         }
         .navigationTitle("Raw data")
@@ -98,7 +86,7 @@ struct DebugView: View {
     }
 
     private var temperatureWarningsPanel: some View {
-        Panel("Derived temperature filters", systemImage: "thermometer.variable.and.figure") {
+        Panel("Derived temperature filters", systemImage: "thermometer.medium") {
             if monitor.snapshot.temperatureWarnings.isEmpty {
                 EmptyNote(text: "No temperature readings were excluded from derived values.")
             } else {
@@ -128,11 +116,13 @@ struct DebugView: View {
                     .tint(.mwAccent)
                     EmptyNote(text: "Lists every service the HID event system exposes, matched or not, with its usage page and usage. This is how the power and temperature sensors were found in the first place.")
                 } else {
-                    ForEach(inventory.filter { matches($0.name, String(format: "0x%04x", $0.usagePage)) }) { service in
+                    ForEach(inventory.filter { matches($0.name, $0.key, String(format: "0x%04x", $0.usagePage)) }) { service in
                         HStack {
-                            Text(service.name).mwMono(size: 11).lineLimit(1)
+                            Text(verbatim: service.key.isEmpty ? service.name : "\(service.name) (\(service.key))")
+                                .mwMono(size: 11)
+                                .lineLimit(1)
                             Spacer(minLength: 8)
-                            Text(String(format: "0x%04x / %d", service.usagePage, service.usage))
+                            Text(verbatim: String(format: "0x%04x / %d", service.usagePage, service.usage))
                                 .mwMono(size: 10)
                                 .foregroundStyle(Color.mwMuted)
                         }
@@ -308,7 +298,10 @@ struct DebugView: View {
         }
         if !inventory.isEmpty {
             lines.append("\n# HID inventory")
-            lines.append(contentsOf: inventory.map { String(format: "%@  0x%04x / %d", $0.name, $0.usagePage, $0.usage) })
+            lines.append(contentsOf: inventory.map {
+                let label = $0.key.isEmpty ? $0.name : "\($0.name) (\($0.key))"
+                return String(format: "%@  0x%04x / %d", label, $0.usagePage, $0.usage)
+            })
         }
         if accessory == nil {
             // A silently absent section reads like a probe that found nothing, which

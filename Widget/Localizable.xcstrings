@@ -557,6 +557,26 @@
           }
         }
       }
+    },
+    "Lightning input current" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lightning 输入电流"
+          }
+        }
+      }
+    },
+    "Lightning input voltage" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lightning 输入电压"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

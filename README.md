@@ -25,7 +25,7 @@ Apple ID — [Sideloadly](https://sideloadly.io), [AltStore](https://altstore.io
 [SideStore](https://sidestore.io) and Xcode all do this. A free Apple ID works; the app
 then expires after seven days and you re-sign it.
 
-Requires iPhone or iPad, iOS 17 or later.
+Requires iPhone or iPad, iOS 16.2 or later (adapted for iPhone X on iOS 16.7 as well as newer models).
 
 Or add the source to SideStore or AltStore — including the SideStore bundled with
 LiveContainer — and install from there, so new versions show up as updates:
@@ -45,8 +45,13 @@ widget.
 ## What it can't do
 
 Sensor names, scales and even which sensors exist differ by device model, and none of
-it is documented. This build was written and verified on an iPhone Air; on another
-model a reading can be missing or mean something other than its name suggests.
+it is documented. This build was originally written and verified on an iPhone Air, and has been ported to
+iOS 16.2+ with iPhone X (`iPhone10,3`/`iPhone10,6`, iOS 16.7, Lightning, Qi wireless,
+375 pt notched display, Lock Screen Live Activity without Dynamic Island) support.
+On unverified hardware — including A11 Bionic devices whose `0xff08` HID power rails have
+not yet been dumped on physical hardware — missing input rails degrade gracefully and fall
+back to battery-rate estimates while exposing `LocationID` keys in Raw data for diagnosis.
+On another model a reading can be missing or mean something other than its name suggests.
 Impossible values — a charge IC at −9199 °C, which someone really did see — stay in Raw
 data for diagnosis but are left out of derived temperatures; a wrong value that looks
 plausible cannot be caught that way.
@@ -58,8 +63,8 @@ wireless charging exposes no input current, so on MagSafe you only see what reac
 cell; discharge power has no sensor and is estimated from the percentage. Charging holds
 can only be inferred, and the app labels them `inferred` when that is what happened.
 
-For wired charging, the live input number is measured at the phone's USB-C rail
-(`VQ0u × IQ0u`). The adapter's advertised watts are a negotiated ceiling, while a wall
+For wired charging, the live input number is measured at the phone's USB-C or Lightning rail
+(`VQ0u × IQ0u`, when exposed by the device's PMU). The adapter's advertised watts are a negotiated ceiling, while a wall
 meter includes the adapter and cable losses, so those figures describe different points
 in the power path and should not be expected to match.
 
@@ -76,7 +81,7 @@ is the only reason the app declares audio playback at all.
 
 ## Build
 
-Xcode 26 or later, iOS 17 deployment target, no dependencies.
+Xcode 26 or later, iOS 16.2 deployment target, no dependencies.
 
 ```bash
 ./scripts/build-ipa.sh                             # unsigned, what Releases ships

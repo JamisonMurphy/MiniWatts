@@ -92,11 +92,30 @@ struct DeviceHeatMap: View {
     private var landmarks: some View {
         switch form {
         case .phone:
-            // The Dynamic Island.
-            Capsule()
-                .fill(Color.mwCanvas)
-                .frame(width: width * 0.3, height: height * 0.035)
-                .position(x: width / 2, y: height * 0.055)
+            if DeviceHardware.hasDynamicIsland {
+                // Dynamic Island pill.
+                Capsule()
+                    .fill(Color.mwCanvas)
+                    .frame(width: width * 0.3, height: height * 0.035)
+                    .position(x: width / 2, y: height * 0.055)
+            } else if DeviceHardware.hasNotch {
+                // Top-edge notch (iPhone X through 14, plus 16e).
+                let notchHeight = height * 0.045
+                PhoneNotch()
+                    .fill(Color.mwCanvas)
+                    .frame(width: width * 0.48, height: notchHeight)
+                    .position(x: width / 2, y: notchHeight / 2 + 1)
+            } else {
+                // Home-button iPhone: earpiece pill up top and home ring at the bottom.
+                Capsule()
+                    .fill(Color.mwMuted.opacity(0.45))
+                    .frame(width: width * 0.18, height: 2.5)
+                    .position(x: width / 2, y: height * 0.045)
+                Circle()
+                    .strokeBorder(Color.mwMuted.opacity(0.45), lineWidth: 1)
+                    .frame(width: width * 0.14, height: width * 0.14)
+                    .position(x: width / 2, y: height * 0.945)
+            }
         case .tablet:
             // The front camera in the top bezel, and the USB-C port in the bottom one,
             // which is what the charge IC's position is relative to.
@@ -109,6 +128,38 @@ struct DeviceHeatMap: View {
                 .frame(width: width * 0.1, height: 3)
                 .position(x: width / 2, y: height - width * 0.0225)
         }
+    }
+}
+
+/// Top-edge display notch with smooth outer flares and rounded inner corners.
+/// Built with raw `Path` curves so it stays compatible with iOS 16.
+nonisolated private struct PhoneNotch: Shape {
+    func path(in rect: CGRect) -> Path {
+        let flare = min(rect.height * 0.25, rect.width * 0.08)
+        let r = min(rect.height * 0.55, rect.width * 0.18)
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        path.addQuadCurve(
+            to: CGPoint(x: rect.minX + flare, y: rect.minY + flare),
+            control: CGPoint(x: rect.minX + flare, y: rect.minY)
+        )
+        path.addLine(to: CGPoint(x: rect.minX + flare, y: rect.maxY - r))
+        path.addQuadCurve(
+            to: CGPoint(x: rect.minX + flare + r, y: rect.maxY),
+            control: CGPoint(x: rect.minX + flare, y: rect.maxY)
+        )
+        path.addLine(to: CGPoint(x: rect.maxX - flare - r, y: rect.maxY))
+        path.addQuadCurve(
+            to: CGPoint(x: rect.maxX - flare, y: rect.maxY - r),
+            control: CGPoint(x: rect.maxX - flare, y: rect.maxY)
+        )
+        path.addLine(to: CGPoint(x: rect.maxX - flare, y: rect.minY + flare))
+        path.addQuadCurve(
+            to: CGPoint(x: rect.maxX, y: rect.minY),
+            control: CGPoint(x: rect.maxX - flare, y: rect.minY)
+        )
+        path.closeSubpath()
+        return path
     }
 }
 
